@@ -46,7 +46,20 @@ export async function callAiRelay(
       body: JSON.stringify({ interfaceId, input, tier, diagnosticHint }),
       signal: controller.signal,
     })
-    if (!res.ok) return { ok: false, reason: 'network-error' }
+    // Deliberately does NOT gate on res.ok first. Confirmed against the
+    // real deployed relay (not assumed): an application-level rejection
+    // like forbidden-origin comes back over a non-2xx HTTP status (403)
+    // WITH a well-formed RelayResponse body — rate-limited/provider-error
+    // are documented reasons this same contract covers and plausibly ride
+    // non-2xx statuses too (429/5xx). An earlier version returned the
+    // generic 'network-error' for any !res.ok response, which silently
+    // discarded the relay's own specific, already-computed reason and
+    // collapsed it into the same bucket as a genuine connectivity failure
+    // — exactly the "plausible but wrong" failure class this project
+    // treats as more serious than an obvious one. A response whose body
+    // ISN'T valid JSON (a non-2xx with an HTML error page, say) still ends
+    // up correctly mapped to 'network-error' below: res.json() throws,
+    // which the catch block already handles.
     const body = await res.json() as RelayResponse
     return body
   } catch (err) {

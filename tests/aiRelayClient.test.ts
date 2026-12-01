@@ -64,7 +64,7 @@ describe('callAiRelay', () => {
     expect(result).toEqual({ ok: true, mode: 'raw-code', language: 'r', code: 'mean(c(1,2,3))' })
   })
 
-  it('passes through an application-level failure reason from the relay', async () => {
+  it('passes through an application-level failure reason from the relay, even over HTTP 200', async () => {
     vi.stubEnv('VITE_AI_RELAY_URL', 'https://relay.example')
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: false, reason: 'budget-exceeded' })))
     const callAiRelay = await freshClient()
@@ -72,7 +72,23 @@ describe('callAiRelay', () => {
     expect(result).toEqual({ ok: false, reason: 'budget-exceeded' })
   })
 
-  it('maps a non-OK HTTP response to network-error', async () => {
+  // Regression: confirmed live against the real deployed relay
+  // (https://ninebark-ai-relay.dwinning.workers.dev), not assumed — a
+  // forbidden-origin rejection comes back as HTTP 403 with a well-formed
+  // {ok:false, reason:'forbidden-origin'} JSON body, which an earlier
+  // version of callAiRelay() discarded (gated on res.ok first) in favor of
+  // a generic 'network-error', hiding the relay's real, specific reason.
+  it('passes through an application-level failure reason even over a non-2xx HTTP status', async () => {
+    vi.stubEnv('VITE_AI_RELAY_URL', 'https://relay.example')
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, reason: 'forbidden-origin' }), { status: 403 }),
+    )
+    const callAiRelay = await freshClient()
+    const result = await callAiRelay('mean of', 'desmos', 'formal')
+    expect(result).toEqual({ ok: false, reason: 'forbidden-origin' })
+  })
+
+  it('maps a non-OK HTTP response with a non-JSON body to network-error', async () => {
     vi.stubEnv('VITE_AI_RELAY_URL', 'https://relay.example')
     fetchMock.mockResolvedValue(new Response('', { status: 500 }))
     const callAiRelay = await freshClient()
